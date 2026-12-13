@@ -24,18 +24,6 @@ module.exports = function flyover(D) {
   });
   }
 
-  // findings are reported as file paths, so a tower can carry its own deviations
-  const modFindings = {};
-  for (const f of D.findings) {
-    if (f.tone !== 'warn') continue;
-    for (const item of f.items) {
-      const m = String(item).match(/^([a-z0-9.-]+)\//i);
-      if (!m) continue;
-      const list = (modFindings[m[1]] = modFindings[m[1]] || []);
-      if (!list.some((x) => x.id === f.id)) list.push({ id: f.id, title: f.title });
-    }
-  }
-
   const modules = Object.keys(nodesByMod).map((m) => {
     const floors = nodesByMod[m]
       .slice()
@@ -47,7 +35,7 @@ module.exports = function flyover(D) {
       floors,
       tiersPresent,
       absent: D.tiers.slice(0, 9).map((t) => t.i).filter((i) => !tiersPresent.includes(i)),
-      findings: modFindings[m] || [],
+      findings: D.attribution.byModule[m] || [],
       endpoints: D.endpoints.filter((e) => e.module === m).length,
     };
   }).sort((a, b) => b.files - a.files);

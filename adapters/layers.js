@@ -55,17 +55,10 @@ module.exports = function layers(D) {
     if (s === 'crit') sev[l[0]] = 'crit';
     else if (s === 'warn' && sev[l[0]] !== 'crit') sev[l[0]] = 'warn';
   }
-  const flagged = {};
-  for (const f of D.findings) {
-    if (f.tone !== 'warn') continue;
-    for (const it of f.items) {
-      const m = String(it).match(/^([\w./-]+\.tsx?)/);
-      if (m) (flagged[m[1]] = flagged[m[1]] || []).push(f.title);
-    }
-  }
   for (const n of nodes) {
-    n.s = sev[n.i] || (flagged[n.f] ? 'warn' : 'ok');
-    n.w = flagged[n.f] || [];
+    const w = (D.attribution.byFile[n.f] || []).map((e) => e.title);
+    n.s = sev[n.i] || (w.length ? 'warn' : 'ok');
+    n.w = w;
   }
 
   const extent = Math.max(...nodes.map((n) => Math.max(Math.abs(n.x), Math.abs(n.z)))) + 12;
