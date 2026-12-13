@@ -27,6 +27,13 @@ const MODULE = 'notes/notes.module.ts';
 const TAGSVC = 'tags/domain/services/tag.service.ts';
 
 /**
+ * untested-risk joined the gate once it carried instances, so range reports
+ * list it among added/folded violations. The tests below are about structural
+ * rules, drift labelling and rename folding — not about that noise.
+ */
+const structural = (vs) => vs.filter((v) => v.rule !== 'untested-risk');
+
+/**
  * The fixture's import graph is built so that one commit to
  * `note.repository` reaches the whole tree by different routes:
  *
@@ -84,7 +91,7 @@ test('a one-file range report measures dependents, endpoints and risk', () => {
     // No baseline on disk: the current violations that touch the changed file
     // are listed without pretending to be a delta.
     assert.equal(r.architecture.baseline, false);
-    assert.equal(r.architecture.added.length, 2); // action>repository, service>repository
+    assert.equal(structural(r.architecture.added).length, 2); // action>repository, service>repository
 
     // Risk crossings: the repository is the second hotspot, and no
     // co-change has accumulated above the support floor yet.
@@ -126,8 +133,9 @@ test('a pure rename is not a new violation plus a fixed one', () => {
     const r = D.analyze(cfg, { range: 'main~1...main' });
 
     assert.deepEqual(r.files.renamed, [[REPO, REPO_V2]]);
-    // The two violations that named the repository merely moved with it.
-    assert.equal(r.architecture.folded, 2);
+    // The two violations that named the repository merely moved with it —
+    // and so does its untested-risk violation, which joined the gate.
+    assert.equal(r.architecture.folded, 3);
     assert.equal(r.architecture.added.length, 0);
     assert.equal(r.architecture.fixed.length, 0);
   });
@@ -273,7 +281,7 @@ test('a range whose head is not checked out is measured at its head', () => {
     const r = D.analyze(cfg, { range: 'main...feature' });
 
     assert.deepEqual(r.changed, [{ path: LIST, status: 'modified' }]);
-    assert.deepEqual(r.architecture.added.map((v) => [v.rule, v.from]), [['action>repository', LIST]]);
+    assert.deepEqual(structural(r.architecture.added).map((v) => [v.rule, v.from]), [['action>repository', LIST]]);
   });
 });
 
@@ -283,7 +291,7 @@ test('uncommitted edits do not leak into a committed range', () => {
     importRepo(tmp);                                // the same file, not committed
     const r = D.analyze(cfg, { range: 'main~1...main' });
     assert.deepEqual(r.changed, [{ path: LIST, status: 'modified' }]);
-    assert.ok(!r.architecture.added.some((v) => v.from === LIST));
+    assert.ok(!structural(r.architecture.added).some((v) => v.from === LIST));
   });
 });
 
@@ -297,6 +305,6 @@ test('--staged measures the index, not the working tree', () => {
     const staged = execFileSync('git', ['diff', '--cached', '--name-only'], { cwd: tmp, encoding: 'utf8' });
     assert.ok(staged.includes(LIST), 'fixture: the import is still staged');
     const r = D.analyze(cfg, { staged: true });
-    assert.deepEqual(r.architecture.added.map((v) => [v.rule, v.from]), [['action>repository', LIST]]);
+    assert.deepEqual(structural(r.architecture.added).map((v) => [v.rule, v.from]), [['action>repository', LIST]]);
   });
 });

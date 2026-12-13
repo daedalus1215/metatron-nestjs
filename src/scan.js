@@ -1439,6 +1439,7 @@ function scan(cfg, opts = {}) {
           title: `${top.length} high-risk file${top.length === 1 ? '' : 's'} ${top.length === 1 ? 'has' : 'have'} no test`,
           detail: `Ranked by commits multiplied by dependents — the same score the hotspots lens uses. A file that changes often, is widely depended on, and is unverified is where a regression is both most likely and most costly.`,
           items: top.map((x) => `${x.f} — ${x.commits} commits, ${x.deps} dependents, no test`),
+          instances: top.map((x) => ({ from: x.f, to: '' })),
         });
       }
     }

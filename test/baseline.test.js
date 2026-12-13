@@ -24,8 +24,10 @@ const tmpCfg = () => Object.assign({}, nestjs, {
 const model = scan(tmpCfg());
 
 test('violations are extracted from warn findings', () => {
-  const rules = model.violations.map((v) => v.rule).sort();
-  assert.deepStrictEqual(rules, ['action>repository', 'naming-ts-suffix', 'orphans']);
+  // untested-risk joined the gate once it carried instances; how many it
+  // produces depends on the fixture's git history, so name the rules, not the count.
+  const rules = [...new Set(model.violations.map((v) => v.rule))].sort();
+  assert.deepStrictEqual(rules, ['action>repository', 'naming-ts-suffix', 'orphans', 'untested-risk']);
 });
 
 test('a skip that jumps two stations is critical', () => {
@@ -36,7 +38,7 @@ test('a skip that jumps two stations is critical', () => {
 });
 
 test('two rules on one file produce two distinct fingerprints', () => {
-  const same = model.violations.filter((v) => v.from.endsWith('unused.transaction-script.ts'));
+  const same = model.violations.filter((v) => v.from.endsWith('unused.transaction-script.ts') && v.rule !== 'untested-risk');
   assert.strictEqual(same.length, 2);
   assert.notStrictEqual(same[0].fingerprint, same[1].fingerprint);
 });
@@ -64,7 +66,7 @@ test('write then check is clean', () => {
   const r = BL.compare(model, BL.read(cfg));
   assert.strictEqual(r.added.length, 0);
   assert.strictEqual(r.fixed.length, 0);
-  assert.strictEqual(r.unchanged, 3);
+  assert.strictEqual(r.unchanged, model.violations.length);
 });
 
 test('baseline refuses to invent a violations object', () => {
@@ -107,7 +109,9 @@ test('--rule scopes the gate without hiding the rest', () => {
   const r = BL.compare(model, doc, ['orphans']);
   assert.strictEqual(r.added.length, 1);
   assert.strictEqual(r.added[0].rule, 'orphans');
-  assert.strictEqual(r.addedOutOfScope.length, 2, 'still reported, just not gated');
+  assert.strictEqual(r.addedOutOfScope.length,
+    model.violations.filter((v) => v.rule !== 'orphans').length,
+    'still reported, just not gated');
 });
 
 test('hand-written notes survive an update', () => {

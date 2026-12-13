@@ -108,11 +108,53 @@ body.metatron-locked { overflow:hidden; }
 }
 
 /**
- * `findings[].instances` exists so violations can be fingerprinted for the
- * baseline. No lens reads it, so it does not belong in a browser payload.
+ * Attributes each warn finding to the modules and files its instances name.
+ *
+ * Attribution reads `instances[].from` — always a path in the tree — and
+ * resolves it through the model's own file graph. `to` is never resolved:
+ * for some rules it is a pattern (cross-domain) or a "VERB url"
+ * (contract-drift). A finding without instances — an aggregate, like dag or
+ * app-apps — is attributed nowhere, which is the point: either instances
+ * exist, or the finding is not about a file.
+ *
+ * This replaces attribution by regex over the `items` display strings, which
+ * silently missed every finding whose item did not begin with a path
+ * (no-upward, no-same-level).
  */
-function forLens(model) {
+function attribute(model) {
+  const byModule = {};
+  const byFile = {};
+  const fileNode = new Map();
+  for (const n of model.fileNodes || []) fileNode.set(n.f, n);
+  for (const f of model.findings || []) {
+    if (f.tone !== 'warn') continue;
+    const seenModule = new Set();
+    const seenFile = new Set();
+    for (const inst of f.instances || []) {
+      const n = fileNode.get(inst.from);
+      if (!n) continue;
+      if (!seenFile.has(n.f)) {
+        seenFile.add(n.f);
+        (byFile[n.f] = byFile[n.f] || []).push({ id: f.id, title: f.title });
+      }
+      if (!seenModule.has(n.m)) {
+        seenModule.add(n.m);
+        (byModule[n.m] = byModule[n.m] || []).push({ id: f.id, title: f.title });
+      }
+    }
+  }
+  return { byModule, byFile };
+}
+
+/**
+ * The lens model: findings in the shape a template reads — `instances` are
+ * consumed by attribute() and stripped, so they never reach a browser
+ * payload — plus the attribution maps adapters use to place findings on
+ * towers and files.
+ */
+function forLens(model, attribution) {
   return Object.assign({}, model, {
+    attribution,
     findings: (model.findings || []).map((f) => {
       const g = Object.assign({}, f);
       delete g.instances;
@@ -121,11 +163,11 @@ function forLens(model) {
   });
 }
 
-function buildOne(model, name, tpl) {
+function buildOne(model, name, tpl, attribution) {
   const hits = tpl.split('__DATA__').length - 1;
   if (hits !== 1) throw new Error(`expected exactly one __DATA__ token, found ${hits}`);
 
-  const lensModel = forLens(model);
+  const lensModel = forLens(model, attribution);
   let payload = lensModel;
   let via = 'full model';
   const adapter = path.join(ADAPTERS, name + '.js');
@@ -133,6 +175,8 @@ function buildOne(model, name, tpl) {
     delete require.cache[require.resolve(adapter)];
     payload = require(adapter)(lensModel);
     via = 'adapters/' + name + '.js';
+  } else {
+    delete payload.attribution; // no adapter to consume it; templates never read it
   }
 
   const json = JSON.stringify(payload);
@@ -193,12 +237,13 @@ ${rows}
 
 function build(model, outDir, filter) {
   fs.mkdirSync(outDir, { recursive: true });
+  const attribution = attribute(model);
   const results = [];
   for (const file of listTemplates(filter)) {
     const name = path.basename(file, '.html');
     const tpl = fs.readFileSync(path.join(TEMPLATES, file), 'utf8');
     try {
-      const { html, json, via } = buildOne(model, name, tpl);
+      const { html, json, via } = buildOne(model, name, tpl, attribution);
       fs.writeFileSync(path.join(outDir, name + '.html'), html);
       const title = (tpl.match(/<title>([^<]*)<\/title>/) || [])[1] || name;
       const blurb = (tpl.match(/<!--\s*metatron:\s*([\s\S]*?)-->/) || [])[1] || '';
